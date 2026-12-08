@@ -1,24 +1,65 @@
-name: Build APK
+name: Build Brazilian Native
 
 on:
-  push:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 330
     steps:
-      - uses: actions/checkout@v4
+      - name: Seu repositorio (marca)
+        uses: actions/checkout@v4
+        with:
+          path: brand-repo
+      - name: Codigo do Peanuts Native
+        uses: actions/checkout@v4
+        with:
+          repository: igawa6/peanuts-native
+          path: upstream
+          fetch-depth: 0
+          submodules: recursive
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Ferramentas de compilacao
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config git curl unzip
+      - name: Instalar NDK e CMake
+        run: |
+          SDKM=$(ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager | tail -n 1)
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-36"
+      - name: Aplicar nome e icone
+        run: |
+          if [ -d brand-repo/brand/res ]; then
+            mkdir -p upstream/android/app/src/peanuts/res
+            cp -r brand-repo/brand/res/. upstream/android/app/src/peanuts/res/
+          fi
+          grep -rl "Peanuts Native" upstream/android/app/src/peanuts --include=*.xml 2>/dev/null | xargs -r sed -i 's/Peanuts Native/Brazilian Native/g'
+      - name: Diagnostico
+        run: |
+          echo "== ondevice-stage.sh =="; sed -n 1,120p upstream/peanuts/scripts/ondevice-stage.sh
+          echo "== nome do app =="; grep -rn "app_name\|android:label" upstream/android/app/src --include=*.xml | head -20
+          echo "== icones =="; find upstream/android/app/src -name "ic_launcher*" | head -20
+      - name: Gerar o stage (motor)
+        working-directory: upstream
+        env:
+          ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/28.2.13676358
+        run: bash peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/work" zbic
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+          gradle-version: 8.13
+      - name: Compilar o APK
+        working-directory: upstream/android/app
+        run: gradle assembleRelease -PnxApp=peanuts -PnxPackStage="$RUNNER_TEMP/work/stage" --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: BrazilianNative-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: BrazilianNative
+          path: upstream/android/app/build/outputs/apk/release/*.apk
